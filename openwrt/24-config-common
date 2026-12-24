@@ -318,3 +318,6 @@ CONFIG_PACKAGE_luci-app-unblockneteasemusic=y
 
 ### Openwrt-mihomo
 CONFIG_PACKAGE_luci-app-nikki=y
+
+### psnat
+CONFIG_PACKAGE_luci-app-psnat=y

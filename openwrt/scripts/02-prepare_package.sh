@@ -18,6 +18,9 @@ git clone https://$github/xianren78/wwan-packages package/new/wwan --depth=1
 git clone https://$github/timsaya/openwrt-bandix package/new/bandix --depth=1
 git clone https://$github/timsaya/luci-app-bandix package/new/luci-app-bandix --depth=1
 
+# PSNAT
+git clone https://$github/JohnsonRan/openwrt-psnat package/new/openwrt-psnat -b main --depth=1
+
 # luci-app-diskman
 git clone https://$github/xianren78/luci-app-diskman package/new/diskman --depth=1
 
