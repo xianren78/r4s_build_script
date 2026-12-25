@@ -1,14 +1,3 @@
---- a/include/net/netfilter/nf_tables.h
-+++ b/include/net/netfilter/nf_tables.h
-@@ -256,6 +256,8 @@ static inline enum nft_registers nft_typ
- int nft_parse_u32_check(const struct nlattr *attr, int max, u32 *dest);
- int nft_dump_register(struct sk_buff *skb, unsigned int attr, unsigned int reg);
- 
-+int nft_parse_register_load_legacy(const struct nlattr *attr, u8 *sreg, u32 len);
-+
- int nft_parse_register_load(const struct nft_ctx *ctx,
- 			    const struct nlattr *attr, u8 *sreg, u32 len);
- int nft_parse_register_store(const struct nft_ctx *ctx,
 --- a/include/uapi/linux/netfilter/nf_tables.h
 +++ b/include/uapi/linux/netfilter/nf_tables.h
 @@ -1499,12 +1499,16 @@ enum nft_tproxy_attributes {
@@ -28,33 +17,6 @@
  	__NFTA_MASQ_MAX
  };
  #define NFTA_MASQ_MAX		(__NFTA_MASQ_MAX - 1)
---- a/net/netfilter/nf_tables_api.c
-+++ b/net/netfilter/nf_tables_api.c
-@@ -11630,6 +11630,24 @@ static int nft_validate_register_load(en
- 	return 0;
- }
- 
-+int nft_parse_register_load_legacy(const struct nlattr *attr, u8 *sreg, u32 len)
-+{
-+	u32 reg;
-+	int err;
-+
-+	err = nft_parse_register(attr, &reg);
-+	if (err < 0)
-+		return err;
-+
-+	err = nft_validate_register_load(reg, len);
-+	if (err < 0)
-+		return err;
-+
-+	*sreg = reg;
-+	return 0;
-+}
-+EXPORT_SYMBOL_GPL(nft_parse_register_load_legacy);
-+
- int nft_parse_register_load(const struct nft_ctx *ctx,
- 			    const struct nlattr *attr, u8 *sreg, u32 len)
- {
 --- a/net/netfilter/nft_masq.c
 +++ b/net/netfilter/nft_masq.c
 @@ -17,6 +17,8 @@ struct nft_masq {
@@ -66,7 +28,7 @@
  };
  
  static const struct nla_policy nft_masq_policy[NFTA_MASQ_MAX + 1] = {
-@@ -24,6 +26,8 @@ static const struct nla_policy nft_masq_
+@@ -24,6 +26,8 @@ static const struct nla_policy nft_masq_policy[NFTA_MASQ_MAX + 1] = {
  		NLA_POLICY_MASK(NLA_BE32, NF_NAT_RANGE_MASK),
  	[NFTA_MASQ_REG_PROTO_MIN]	= { .type = NLA_U32 },
  	[NFTA_MASQ_REG_PROTO_MAX]	= { .type = NLA_U32 },
@@ -79,24 +41,31 @@
  			 const struct nlattr * const tb[])
  {
  	u32 plen = sizeof_field(struct nf_nat_range, min_proto.all);
-+	u32 alen = sizeof_field(struct nf_nat_range, min_addr.all);
++	u32 alen = sizeof(__be32);
  	struct nft_masq *priv = nft_expr_priv(expr);
  	int err;
  
-@@ -67,6 +72,25 @@ static int nft_masq_init(const struct nf
+@@ -67,6 +72,32 @@ static int nft_masq_init(const struct nf
  		}
  	}
  
++	if (tb[NFTA_MASQ_REG_ADDR_MAX] && !tb[NFTA_MASQ_REG_ADDR_MIN])
++		return -EINVAL;
++
 +	if (tb[NFTA_MASQ_REG_ADDR_MIN]) {
-+		err = nft_parse_register_load_legacy(tb[NFTA_MASQ_REG_ADDR_MIN],
++		/* BCM fullcone uses a 32-bit IPv4 marker only. */
++		if (ctx->family == NFPROTO_IPV6)
++			return -EAFNOSUPPORT;
++
++		err = nft_parse_register_load(ctx, tb[NFTA_MASQ_REG_ADDR_MIN],
 +					      &priv->sreg_addr_min, alen);
 +		if (err < 0)
 +			return err;
 +
 +		if (tb[NFTA_MASQ_REG_ADDR_MAX]) {
-+			err = nft_parse_register_load_legacy(tb[NFTA_MASQ_REG_ADDR_MAX],
-+						      &priv->sreg_addr_max,
-+						      alen);
++			err = nft_parse_register_load(ctx, tb[NFTA_MASQ_REG_ADDR_MAX],
++							      &priv->sreg_addr_max,
++							      alen);
 +			if (err < 0)
 +				return err;
 +		} else {
@@ -109,7 +78,7 @@
  	return nf_ct_netns_get(ctx->net, ctx->family);
  }
  
-@@ -87,6 +111,14 @@ static int nft_masq_dump(struct sk_buff
+@@ -87,6 +118,14 @@ static int nft_masq_dump(struct sk_buff
  			goto nla_put_failure;
  	}
  
@@ -117,14 +86,14 @@
 +		if (nft_dump_register(skb, NFTA_MASQ_REG_ADDR_MIN,
 +				      priv->sreg_addr_min) ||
 +		    nft_dump_register(skb, NFTA_MASQ_REG_ADDR_MAX,
-+				      priv->sreg_addr_max))
++					      priv->sreg_addr_max))
 +			goto nla_put_failure;
 +	}
 +
  	return 0;
  
  nla_put_failure:
-@@ -111,6 +143,12 @@ static void nft_masq_eval(const struct n
+@@ -111,6 +150,12 @@ static void nft_masq_eval(const struct n
  
  	switch (nft_pf(pkt)) {
  	case NFPROTO_IPV4:
@@ -137,16 +106,3 @@
  		regs->verdict.code = nf_nat_masquerade_ipv4(pkt->skb,
  							    nft_hook(pkt),
  							    &range,
-@@ -118,6 +156,12 @@ static void nft_masq_eval(const struct n
- 		break;
- #ifdef CONFIG_NF_TABLES_IPV6
- 	case NFPROTO_IPV6:
-+		if (priv->sreg_addr_min) {
-+			memcpy(range.min_addr.ip6, &regs->data[priv->sreg_addr_min],
-+			       sizeof(range.min_addr.ip6));
-+			memcpy(range.max_addr.ip6, &regs->data[priv->sreg_addr_max],
-+			       sizeof(range.max_addr.ip6));
-+		}
- 		regs->verdict.code = nf_nat_masquerade_ipv6(pkt->skb, &range,
- 							    nft_out(pkt));
- 		break;
