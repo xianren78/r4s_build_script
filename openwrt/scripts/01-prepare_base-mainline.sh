@@ -165,6 +165,7 @@ curl -s $mirror/openwrt/patch/mt76/Makefile > package/kernel/mt76/Makefile
 pushd package/kernel/mt76/patches
     curl -Os $mirror/openwrt/patch/mt76/patches/100-fix-build-with-linux-6.12rc2.patch
     curl -Os $mirror/openwrt/patch/mt76/patches/102-use-hrtimer_setup-in-mt76x02u-beacon-init.patch
+    curl -Os $mirror/openwrt/patch/mt76/patches/103-mt76-pass-wcid-to-mtk_wed_device_ppe_check.patch
     curl -Os $mirror/openwrt/patch/mt76/patches/0001-wifi-mt76-mt7925-fix-NULL-pointer-dereference-in-vif.patch
     curl -Os $mirror/openwrt/patch/mt76/patches/0002-wifi-mt76-mt7925-fix-missing-mutex-protection-in-res.patch
     curl -Os $mirror/openwrt/patch/mt76/patches/0003-wifi-mt76-mt7925-fix-missing-mutex-protection-in-run.patch
